@@ -3,7 +3,7 @@
     "name": "Indian Valley Restaurant",
     "slug": "indian-valley-restaurant",
     "version": "1.0.0",
-    "orientation": "landscape",
+    "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "com.muminali13.indianvalleyrestaurant",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,7 @@
         "foregroundImage": "./assets/images/icon.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.muminali13.indianvalley",
+      "package": "com.muminali13.indianvalleyrestaurant",
       "versionCode": 1
     },
     "web": {
@@ -31,18 +31,27 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/main-logo-IV.png",
+          "image": "./assets/images/logos/logo-wide.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true
     },
     "splash": {
-      "image": "./assets/images/main-logo-IV.png"
+      "image": "./assets/images/logos/logo-wide.png"
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "17a9464b-7c2f-43ce-9a8d-e8ce4e4d6d3f"
+      }
     }
   }
 }

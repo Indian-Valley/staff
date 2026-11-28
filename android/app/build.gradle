@@ -86,9 +86,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'com.muminali13.indianvalley'
+    namespace 'com.muminali13.indianvalleyrestaurant'
     defaultConfig {
-        applicationId 'com.muminali13.indianvalley'
+        applicationId 'com.muminali13.indianvalleyrestaurant'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

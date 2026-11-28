@@ -6,6 +6,10 @@ class ApiManager {
         return APIMethods.get(ENDPOINTS.ORDERS());
     }
 
+    static getTodayOrders = () => {
+        return APIMethods.get(ENDPOINTS.ORDERS_TODAY());
+    }
+
     static getSpecificOrder = (id) => {
         return APIMethods.get(ENDPOINTS.SPECIFIC_ORDER(id));
     }
@@ -18,8 +22,8 @@ class ApiManager {
         return APIMethods.put(ENDPOINTS.ORDERS(), data);
     }
 
-    static updateOrderStatus = (id, data) => {
-        return APIMethods.patch(ENDPOINTS.SPECIFIC_ORDER(id), data);
+    static updateOrderStatus = (id, status, customerId) => {
+        return APIMethods.patch(ENDPOINTS.SPECIFIC_ORDER(id), { status, customerId });
     }
 
     static deleteOrder = (id) => {
@@ -28,6 +32,14 @@ class ApiManager {
 
     static getCustomerAddress = (customer_id) => {
         return APIMethods.get(ENDPOINTS.ADDRESS(customer_id));
+    }
+
+    static getAddress = (address_id) => {
+        return APIMethods.get(ENDPOINTS.ADDRESS(address_id));
+    }
+
+    static getOrderCustomerDetails = (id) => {
+        return APIMethods.get(ENDPOINTS.ORDER_CUSTOMER_DETAILS(id));
     }
 
     static events = () => {
