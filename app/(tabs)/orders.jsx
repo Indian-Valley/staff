@@ -100,7 +100,7 @@ export default function OrdersScreen() {
     const updateOrder = async (order, status) => {
         setLoading(true)
         console.log(`updating order: ${order.id} to ${status}`)
-        const updateRes = await ApiManager.updateOrderStatus(order.id, status, order.customer_id)
+        const updateRes = await ApiManager.updateOrderStatus(order.id, status)
 
         if (updateRes.success) {
             fetchOrders()
