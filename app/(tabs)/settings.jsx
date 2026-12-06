@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState, useCallback, useEffect } from 'react'
 import {
     Alert,
     ScrollView,
@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar'
 import { Icon } from '@rneui/themed'
 import { useRouter } from 'expo-router'
 import { colors } from '@/constants/colors'
+import { supabase } from '@/lib/supabase'
 
 function SettingsGroup({ title, children, delay = 0 }) {
     return (
@@ -50,6 +51,30 @@ export default function SettingsScreen() {
     const [acceptOrders, setAcceptOrders] = useState(true)
     const [soundEnabled, setSoundEnabled] = useState(true)
     const [autoPrint, setAutoPrint] = useState(false)
+    const [staffEmail, setStaffEmail] = useState('')
+
+    useEffect(() => {
+        supabase.auth.getSession().then(({ data }) => setStaffEmail(data?.session?.user?.email ?? ''))
+    }, [])
+
+    // Signing out ends the saved session on this device; the root layout then shows the sign-in screen.
+    const handleSignOut = useCallback(() => {
+        Alert.alert(
+            'Sign Out',
+            'This till will stop receiving orders until someone signs in again.',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Sign Out',
+                    style: 'destructive',
+                    onPress: async () => {
+                        const { error } = await supabase.auth.signOut()
+                        if (error) Alert.alert('Sign out failed', error.message)
+                    }
+                },
+            ]
+        )
+    }, [])
 
     const handleToggleAcceptOrders = useCallback((value) => {
         if (!value) {
@@ -146,6 +171,18 @@ export default function SettingsScreen() {
                         label="Test Print"
                         subtitle="Print a test receipt"
                         onPress={() => Alert.alert('Test Print', 'Sending test print...')}
+                        isLast
+                    />
+                </SettingsGroup>
+
+                {/* Account */}
+                <SettingsGroup title="Account">
+                    <SettingsRow
+                        icon="logout"
+                        iconColor={colors.danger}
+                        label="Sign Out"
+                        subtitle={staffEmail ? `Signed in as ${staffEmail}` : undefined}
+                        onPress={handleSignOut}
                         isLast
                     />
                 </SettingsGroup>

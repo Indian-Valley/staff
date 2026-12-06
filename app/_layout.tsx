@@ -1,6 +1,7 @@
 import { preparePrinter, printOrderReceipt } from '@/services/sunmiPrinter'
 import { setAudioModeAsync } from 'expo-audio'
-import { Stack } from 'expo-router'
+import { supabase } from '@/lib/supabase'
+import { Stack, useRouter } from 'expo-router'
 import { useCallback, useEffect } from 'react'
 import { ToastProvider, useToast } from 'react-native-toast-notifications'
 
@@ -18,6 +19,16 @@ export default function RootLayout() {
 function MainLayout() {
 
     const toast = useToast()
+    const router = useRouter()
+
+    // Back to the sign-in screen when the session ends (signed out in settings, or the
+    // refresh token was revoked).
+    useEffect(() => {
+        const { data } = supabase.auth.onAuthStateChange((event) => {
+            if (event === 'SIGNED_OUT') router.replace('/')
+        })
+        return () => data.subscription.unsubscribe()
+    }, [])
 
     // Initialise printer on mount
     useEffect(() => {

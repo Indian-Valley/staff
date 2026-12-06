@@ -1,29 +1,28 @@
 import EventSource from 'react-native-sse'
 
 import ENDPOINTS from './EndPoints'
+import { getAccessToken } from '@/lib/supabase'
 
 const BASE_URL = 'https://indian-valley-server.onrender.com'
 // const BASE_URL = 'http://192.168.1.33:3000'
 
 
 class APIMethods {
-    static apiRequest(method, url, body = {}) {
-        url = BASE_URL + url
-        return new Promise((resolve, reject) => {
-            fetch(
-                url,
-                Object.keys(body).length > 0 ? {
-                    method,
-                    body: JSON.stringify(body),
-                    headers: {
-                        "Content-Type": "application/json",
-                        // Authorization: `Bearer ${OPENAI_KEY}`,
-                    }
-                } : { method })
-                .then(res => res.json())
-                .then(resolve)
-                .catch(reject)
+    // Every request carries the signed-in staff member's token; the server checks the staff role.
+    static async apiRequest(method, url, body = {}) {
+        const token = await getAccessToken()
+        const headers = {}
+        if (token) headers.Authorization = `Bearer ${token}`
+
+        const hasBody = Object.keys(body).length > 0
+        if (hasBody) headers['Content-Type'] = 'application/json'
+
+        const res = await fetch(BASE_URL + url, {
+            method,
+            headers,
+            ...(hasBody ? { body: JSON.stringify(body) } : {})
         })
+        return res.json()
     }
 
     static get(url) {
@@ -46,11 +45,13 @@ class APIMethods {
         return this.apiRequest('DELETE', url)
     }
 
-    static events() {
+    // SSE can't change its headers once connected, so the caller passes a fresh token each
+    // time it (re)connects. See app/(tabs)/_layout.jsx.
+    static events(token) {
         return new EventSource(BASE_URL + ENDPOINTS.EVENTS(), {
             headers: {
-                'Content-Type': 'text/event-stream'
-                // Authorization: `Bearer ${OPENAI_KEY}`,
+                'Content-Type': 'text/event-stream',
+                Authorization: `Bearer ${token}`
             },
             method: 'GET',
             pollingInterval: 25000

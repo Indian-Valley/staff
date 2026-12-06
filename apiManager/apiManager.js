@@ -22,8 +22,8 @@ class ApiManager {
         return APIMethods.put(ENDPOINTS.ORDERS(), data);
     }
 
-    static updateOrderStatus = (id, status, customerId) => {
-        return APIMethods.patch(ENDPOINTS.SPECIFIC_ORDER(id), { status, customerId });
+    static updateOrderStatus = (id, status) => {
+        return APIMethods.patch(ENDPOINTS.SPECIFIC_ORDER(id), { status });
     }
 
     static deleteOrder = (id) => {
@@ -42,8 +42,8 @@ class ApiManager {
         return APIMethods.get(ENDPOINTS.ORDER_CUSTOMER_DETAILS(id));
     }
 
-    static events = () => {
-        return APIMethods.events();
+    static events = (token) => {
+        return APIMethods.events(token);
     }
 }
 export default ApiManager;
