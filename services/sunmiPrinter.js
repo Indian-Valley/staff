@@ -100,7 +100,7 @@ export async function printOrderReceipt(order, address, customer) {
         await SunmiPrinterLibrary.setTextStyle('bold', false)
 
         await SunmiPrinterLibrary.printText(order.customer_name)
-        await SunmiPrinterLibrary.printText(customer.customer_name)
+        if (customer?.tel) await SunmiPrinterLibrary.printText(customer.tel)
     }
     await SunmiPrinterLibrary.setFontSize(32)
     await SunmiPrinterLibrary.printText('____________________________________')
@@ -118,7 +118,7 @@ export async function printOrderReceipt(order, address, customer) {
         await SunmiPrinterLibrary.lineWrap(1)
     }
 
-    if (address.delivery_notes) {
+    if (address?.delivery_notes) {
         await SunmiPrinterLibrary.setTextStyle('bold', true)
         await SunmiPrinterLibrary.printText('DELIVERY INSTRUCTIONS')
         await SunmiPrinterLibrary.setTextStyle('bold', false)
@@ -140,9 +140,9 @@ export async function printOrderReceipt(order, address, customer) {
             ['right', 'left', 'right']
         )
 
-    order.items.forEach((item) => {
-        printOrderItemLine(item.quantity, item.name, 3)
-    })
+    for (const item of order.items) {
+        await printOrderItemLine(item.quantity, item.name, item.price * item.quantity)
+    }
 
     await SunmiPrinterLibrary.lineWrap(1)
     await SunmiPrinterLibrary.printColumnsText(['Subtotal', `£${order.other.Subtotal.toFixed(2)}`], [14, 20], ['left', 'right'])
