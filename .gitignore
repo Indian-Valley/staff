@@ -39,3 +39,5 @@ local.properties
 android/
 ios/
 *.apk
+# Staff login details, never commit
+staff-credentials.txt

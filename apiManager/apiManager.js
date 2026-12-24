@@ -38,8 +38,36 @@ class ApiManager {
         return APIMethods.get(ENDPOINTS.ADDRESS(address_id));
     }
 
-    static getOrderCustomerDetails = (id) => {
-        return APIMethods.get(ENDPOINTS.ORDER_CUSTOMER_DETAILS(id));
+    // This endpoint returns the bare customer (null for an order without one) rather than
+    // { success, data }, so wrap it to match the others.
+    static getOrderCustomerDetails = async (id) => {
+        const res = await APIMethods.get(ENDPOINTS.ORDER_CUSTOMER_DETAILS(id));
+        return res?.error ? { success: false, error: res.error } : { success: true, data: res };
+    }
+
+    static getOrdersBetween = (from, to) => {
+        return APIMethods.get(ENDPOINTS.ORDERS_BETWEEN(from.toISOString(), to.toISOString()));
+    }
+
+    // Unfinished orders placed before the given time.
+    static getOpenOrders = (before) => {
+        return APIMethods.get(ENDPOINTS.OPEN_ORDERS(before.toISOString()));
+    }
+
+    static bulkCloseOrders = (ids) => {
+        return APIMethods.post(ENDPOINTS.BULK_CLOSE_ORDERS(), { ids });
+    }
+
+    static broadcast = (post) => {
+        return APIMethods.post(ENDPOINTS.BROADCAST(), post);
+    }
+
+    static getAppData = () => {
+        return APIMethods.get(ENDPOINTS.APP_DATA());
+    }
+
+    static setAcceptingOrders = (accepting) => {
+        return APIMethods.patch(ENDPOINTS.ACCEPTING_ORDERS(), { accepting });
     }
 
     static events = (token) => {

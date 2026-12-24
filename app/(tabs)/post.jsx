@@ -1,4 +1,5 @@
-import React, { useState, useCallback } from 'react'
+import ApiManager from '@/apiManager/apiManager'
+import React, { useState } from 'react'
 import {
     Alert,
     KeyboardAvoidingView,
@@ -30,25 +31,32 @@ export default function PostScreen() {
 
     const isValid = title.trim().length > 0 && body.trim().length > 0 && selectedCategory !== null
 
-    const handlePost = useCallback(async () => {
-        if (!isValid) return
-
+    const send = async () => {
         setPosting(true)
-        // Simulate posting
-        setTimeout(() => {
+        try {
+            const res = await ApiManager.broadcast({ category: selectedCategory, title, message: body })
+            if (!res.success) throw new Error(res.error)
+
+            const { customers, pushed } = res.data
+            setTitle('')
+            setBody('')
+            setSelectedCategory(null)
+            Alert.alert('Posted!', `Sent to ${customers} customer${customers === 1? '' : 's'} in the app, with a push notification to ${pushed} phone${pushed === 1? '' : 's'}.`)
+        } catch (error) {
+            console.log('Failed to post', error)
+            Alert.alert('Could not post', error?.message ?? String(error))
+        } finally {
             setPosting(false)
-            Alert.alert('Posted!', 'Your update has been published.', [
-                {
-                    text: 'OK',
-                    onPress: () => {
-                        setTitle('')
-                        setBody('')
-                        setSelectedCategory(null)
-                    }
-                }
-            ])
-        }, 1000)
-    }, [isValid, title, body, selectedCategory])
+        }
+    }
+
+    const handlePost = () => {
+        if (!isValid || posting) return
+        Alert.alert('Send to all customers?', 'This can\'t be undone.', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Send', onPress: send }
+        ])
+    }
 
     return (
         <SafeAreaView style={styles.container}>

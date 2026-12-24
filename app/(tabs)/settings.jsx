@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect } from 'react'
 import {
     Alert,
+    Linking,
     ScrollView,
     StyleSheet,
     Switch,
@@ -11,9 +12,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { Icon } from '@rneui/themed'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
+import ApiManager from '@/apiManager/apiManager'
 import { colors } from '@/constants/colors'
+import { MAX_COPIES, MIN_COPIES, updateSettings, useSettings } from '@/lib/settings'
+import { choosePrintCopies } from '@/lib/choosePrintCopies'
 import { supabase } from '@/lib/supabase'
+import { getPrinterStatus, printTestReceipt } from '@/services/sunmiPrinter'
+
+const SUPPORT_EMAIL = 'support@nexacommerce.co.uk'
 
 function SettingsGroup({ title, children, delay = 0 }) {
     return (
@@ -46,15 +53,111 @@ function SettingsRow({ icon, iconColor = colors.textSecondary, iconBg, label, su
     )
 }
 
+function Stepper({ label, value, min, max, disabled, onChange }) {
+    const button = (icon, action, next) => {
+        const inactive = disabled || next < min || next > max
+        return (
+            <TouchableOpacity onPress={() => onChange(next)}
+                              disabled={inactive}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={`${action} ${label}`}
+                              style={[styles.stepperButton, inactive && { opacity: 0.35 }]}>
+                <Icon name={icon} type="material" size={20} color={colors.info}/>
+            </TouchableOpacity>
+        )
+    }
+
+    return (
+        <View style={styles.stepper}>
+            {button('remove', 'Fewer', value - 1)}
+            <Text style={[styles.stepperValue, disabled && { opacity: 0.35 }]}>{value}</Text>
+            {button('add', 'More', value + 1)}
+        </View>
+    )
+}
+
 export default function SettingsScreen() {
     const router = useRouter()
-    const [acceptOrders, setAcceptOrders] = useState(true)
-    const [soundEnabled, setSoundEnabled] = useState(true)
-    const [autoPrint, setAutoPrint] = useState(false)
+    const [acceptOrders, setAcceptOrders] = useState(null) // null until loaded from the server
+    const [savingAcceptOrders, setSavingAcceptOrders] = useState(false)
+    const settings = useSettings()
+    const [testPrinting, setTestPrinting] = useState(false)
     const [staffEmail, setStaffEmail] = useState('')
 
     useEffect(() => {
         supabase.auth.getSession().then(({ data }) => setStaffEmail(data?.session?.user?.email ?? ''))
+    }, [])
+
+    // Shared by every till, so reload it whenever this screen is opened.
+    useFocusEffect(useCallback(() => {
+        let cancelled = false
+        const load = async () => {
+            try {
+                const res = await ApiManager.getAppData()
+                if (!res.success) throw new Error(res.error)
+                const saved = res.data.find(item => item.data === 'Accepting Orders')
+                if (!cancelled) setAcceptOrders(saved? Number(saved.value) !== 0 : true)
+            } catch (error) {
+                console.log('Failed to load whether orders are accepted', error)
+                if (!cancelled) setAcceptOrders(null)
+            }
+        }
+        load()
+        return () => { cancelled = true }
+    }, []))
+
+    const saveAcceptOrders = useCallback(async (accepting) => {
+        setSavingAcceptOrders(true)
+        try {
+            const res = await ApiManager.setAcceptingOrders(accepting)
+            if (!res.success) throw new Error(res.error)
+            setAcceptOrders(accepting)
+        } catch (error) {
+            console.log('Failed to change accepting orders', error)
+            Alert.alert(
+                accepting? 'Could not resume orders' : 'Could not pause orders',
+                'Nothing has changed. Check the connection and try again.'
+            )
+        } finally {
+            setSavingAcceptOrders(false)
+        }
+    }, [])
+
+    const contactSupport = useCallback(async () => {
+        try {
+            await Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Indian Valley staff app support')}`)
+        } catch {
+            Alert.alert('Contact support', `Email us at ${SUPPORT_EMAIL}`)
+        }
+    }, [])
+
+    const saveSetting = useCallback(async (changes) => {
+        try {
+            await updateSettings(changes)
+        } catch (error) {
+            Alert.alert('Setting not saved', error?.message ?? String(error))
+        }
+    }, [])
+
+    const checkPrinter = useCallback(async () => {
+        try {
+            const { ready, description } = await getPrinterStatus()
+            Alert.alert(ready? 'Printer ready' : 'Printer not ready', description)
+        } catch (error) {
+            Alert.alert('Printer not connected', error?.message ?? String(error))
+        }
+    }, [])
+
+    const testPrint = useCallback(async (copies) => {
+        setTestPrinting(true)
+        try {
+            await printTestReceipt(copies)
+        } catch (error) {
+            Alert.alert('Test print failed', error?.message ?? String(error))
+        } finally {
+            setTestPrinting(false)
+        }
     }, [])
 
     // Signing out ends the saved session on this device; the root layout then shows the sign-in screen.
@@ -83,13 +186,16 @@ export default function SettingsScreen() {
                 'Are you sure you want to stop accepting new orders?',
                 [
                     { text: 'Cancel', style: 'cancel' },
-                    { text: 'Pause', style: 'destructive', onPress: () => setAcceptOrders(false) },
+                    { text: 'Pause', style: 'destructive', onPress: () => saveAcceptOrders(false) },
                 ]
             )
         } else {
-            setAcceptOrders(true)
+            saveAcceptOrders(true)
         }
-    }, [])
+    }, [saveAcceptOrders])
+
+    if (!settings) return <SafeAreaView style={styles.container}/>
+    const { autoPrint, kitchenCopies, customerCopies, soundEnabled } = settings
 
     return (
         <SafeAreaView style={styles.container}>
@@ -108,17 +214,32 @@ export default function SettingsScreen() {
                 <SettingsGroup title="Store" delay={0}>
                     <SettingsRow
                         icon="storefront"
-                        iconColor={acceptOrders ? colors.success : colors.danger}
+                        iconColor={acceptOrders === null ? colors.textMuted : acceptOrders ? colors.success : colors.danger}
                         label="Accept Orders"
-                        subtitle={acceptOrders ? 'Store is accepting orders' : 'Store is paused'}
+                        subtitle={savingAcceptOrders ? 'Saving...'
+                            : acceptOrders === null ? 'Not available. Check the connection'
+                            : acceptOrders ? 'Store is accepting orders' : 'Store is paused'}
                         rightElement={
                             <Switch
-                                value={acceptOrders}
+                                value={acceptOrders === true}
+                                disabled={acceptOrders === null || savingAcceptOrders}
                                 onValueChange={handleToggleAcceptOrders}
                                 trackColor={{ false: colors.border, true: colors.success + '60' }}
                                 thumbColor={acceptOrders ? colors.success : colors.textMuted}
                             />
                         }
+                        isLast
+                    />
+                </SettingsGroup>
+
+                {/* Management */}
+                <SettingsGroup title="Management">
+                    <SettingsRow
+                        icon="insights"
+                        iconColor={colors.primary}
+                        label="Orders & Reports"
+                        subtitle="Past orders, day and week summaries"
+                        onPress={() => router.navigate('/management')}
                         isLast
                     />
                 </SettingsGroup>
@@ -133,7 +254,7 @@ export default function SettingsScreen() {
                         rightElement={
                             <Switch
                                 value={soundEnabled}
-                                onValueChange={setSoundEnabled}
+                                onValueChange={value => saveSetting({ soundEnabled: value })}
                                 trackColor={{ false: colors.border, true: colors.statusPreparing + '60' }}
                                 thumbColor={soundEnabled ? colors.statusPreparing : colors.textMuted}
                             />
@@ -147,10 +268,38 @@ export default function SettingsScreen() {
                         rightElement={
                             <Switch
                                 value={autoPrint}
-                                onValueChange={setAutoPrint}
+                                onValueChange={value => saveSetting({ autoPrint: value })}
                                 trackColor={{ false: colors.border, true: colors.info + '60' }}
                                 thumbColor={autoPrint ? colors.info : colors.textMuted}
                             />
+                        }
+                    />
+                    <SettingsRow
+                        icon="restaurant"
+                        iconColor={colors.info}
+                        label="Kitchen Copies"
+                        subtitle="Per new order"
+                        rightElement={
+                            <Stepper label="kitchen copies"
+                                     value={kitchenCopies}
+                                     min={MIN_COPIES}
+                                     max={MAX_COPIES}
+                                     disabled={!autoPrint}
+                                     onChange={value => saveSetting({ kitchenCopies: value })}/>
+                        }
+                    />
+                    <SettingsRow
+                        icon="content-copy"
+                        iconColor={colors.info}
+                        label="Customer Copies"
+                        subtitle="Per new order"
+                        rightElement={
+                            <Stepper label="customer copies"
+                                     value={customerCopies}
+                                     min={MIN_COPIES}
+                                     max={MAX_COPIES}
+                                     disabled={!autoPrint}
+                                     onChange={value => saveSetting({ customerCopies: value })}/>
                         }
                         isLast
                     />
@@ -163,14 +312,14 @@ export default function SettingsScreen() {
                         iconColor={colors.primary}
                         label="Printer Status"
                         subtitle="Check connection"
-                        onPress={() => Alert.alert('Printer', 'Printer is connected and ready.')}
+                        onPress={checkPrinter}
                     />
                     <SettingsRow
                         icon="receipt-long"
                         iconColor={colors.statusWaiting}
                         label="Test Print"
-                        subtitle="Print a test receipt"
-                        onPress={() => Alert.alert('Test Print', 'Sending test print...')}
+                        subtitle={testPrinting? 'Printing...' : 'Print a test receipt'}
+                        onPress={testPrinting? undefined : () => choosePrintCopies('Test print', testPrint)}
                         isLast
                     />
                 </SettingsGroup>
@@ -204,8 +353,8 @@ export default function SettingsScreen() {
                         icon="help-outline"
                         iconColor={colors.info}
                         label="Support"
-                        subtitle="Get help"
-                        onPress={() => {}}
+                        subtitle={SUPPORT_EMAIL}
+                        onPress={contactSupport}
                         isLast
                     />
                 </SettingsGroup>
@@ -295,6 +444,26 @@ const styles = StyleSheet.create({
         fontSize: 13,
         color: colors.textMuted,
         marginTop: 1,
+    },
+    stepper: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    stepperButton: {
+        width: 34,
+        height: 34,
+        borderRadius: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: colors.info + '15',
+    },
+    stepperValue: {
+        minWidth: 20,
+        textAlign: 'center',
+        fontSize: 17,
+        fontWeight: '700',
+        color: colors.text,
     },
     versionBadge: {
         backgroundColor: colors.borderLight,

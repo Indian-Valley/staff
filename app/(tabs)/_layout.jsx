@@ -5,7 +5,12 @@ import { Icon } from '@rneui/themed'
 import { Tabs, useRouter } from 'expo-router'
 import { useEffect } from 'react'
 import { getAccessToken } from '@/lib/supabase'
+import { checkForNewOrders } from '@/services/autoPrint'
 import { useToast } from 'react-native-toast-notifications'
+
+// The server sends nothing on the event stream until the first order, so a connection that has
+// silently died looks the same as a quiet one. Checking regularly means no order is missed.
+const AUTO_PRINT_CHECK_INTERVAL = 60_000
 
 export default function Layout() {
 
@@ -19,6 +24,15 @@ export default function Layout() {
         let retryTimer = null
         let retryDelay = 2_000
         let warned = false
+
+        const autoPrint = async () => {
+            try {
+                await checkForNewOrders()
+            } catch (error) {
+                console.log('Auto print failed', error)
+                toast.show(`Auto print failed. ${error?.message ?? error}`, { type: 'danger', duration: 10_000 })
+            }
+        }
 
         // The stream authenticates when it connects and SSE cannot change headers afterwards, so on
         // any error (dropped connection, or a 401 once the token expires) we reconnect with a fresh
@@ -44,6 +58,7 @@ export default function Layout() {
 
                 if (type === 'NEW_ORDER') {
                     router.navigate('/new-order')
+                    autoPrint()
                 }
             })
 
@@ -67,9 +82,12 @@ export default function Layout() {
         }
 
         connect()
+        autoPrint()
+        const autoPrintTimer = setInterval(autoPrint, AUTO_PRINT_CHECK_INTERVAL)
 
         return () => {
             cancelled = true
+            clearInterval(autoPrintTimer)
             clearTimeout(retryTimer)
             eventSource?.removeAllEventListeners()
             eventSource?.close()

@@ -1,9 +1,10 @@
-import { preparePrinter, printOrderReceipt } from '@/services/sunmiPrinter'
+import TearOffPrompt from '@/components/TearOffPrompt'
+import { preparePrinter } from '@/services/sunmiPrinter'
 import { setAudioModeAsync } from 'expo-audio'
 import { supabase } from '@/lib/supabase'
 import { Stack, useRouter } from 'expo-router'
 import { useCallback, useEffect } from 'react'
-import { ToastProvider, useToast } from 'react-native-toast-notifications'
+import { ToastProvider } from 'react-native-toast-notifications'
 
 export default function RootLayout() {
 
@@ -12,13 +13,13 @@ export default function RootLayout() {
     return (
         <ToastProvider>
             <MainLayout />
+            <TearOffPrompt />
         </ToastProvider>
     )
 }
 
 function MainLayout() {
 
-    const toast = useToast()
     const router = useRouter()
 
     // Back to the sign-in screen when the session ends (signed out in settings, or the
@@ -33,13 +34,12 @@ function MainLayout() {
     // Initialise printer on mount
     useEffect(() => {
         (async () => {
+            // No toasts here: the toast provider isn't ready on first mount. The orders screen
+            // prepares the printer again and reports any problem.
             try {
-                toast.show('Preparing printer')
                 await preparePrinter()
-                toast.show('Prepare printer is OK')
             } catch (error) {
-                console.log(error)
-                toast.show(`Failed to prepare printer. ${error}`)
+                console.log('Failed to prepare printer', error)
             }
         })()
     }, [])
@@ -64,6 +64,8 @@ function MainLayout() {
         <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="index" options={{ title: 'index' }}/>
             <Stack.Screen name="new-order" options={{ title: 'new-order', presentation: 'fullScreenModal' }}/>
+
+            <Stack.Screen name="management" options={{ title: 'Management' }}/>
 
             <Stack.Screen name="(tabs)" options={{ headerShown: false }}/>
         </Stack>

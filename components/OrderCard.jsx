@@ -110,7 +110,7 @@ export default function OrderCard({
                             <View className="">
                                 <Text className="text-sm">Delivery to:</Text>
                                 <Text style={styles.totalValue}>{address?.line1}</Text>
-                                {address?.line2? <Text style={styles.totalValue}>address.line2</Text> : null}
+                                {address?.line2? <Text style={styles.totalValue}>{address.line2}</Text> : null}
                                 <Text style={styles.totalValue}>{address?.town}</Text>
                                 <Text style={styles.totalValue}>{address?.postcode}</Text>
                             </View>
@@ -175,13 +175,15 @@ export default function OrderCard({
                                 <Icon name="print" type="material" size={18} color={colors.primary}/>
                                 <Text style={styles.secondaryActionText}>Print</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[styles.secondaryAction, styles.dangerAction]}
-                                onPress={() => cancelOrderPressed(order.id)}
-                                activeOpacity={0.7}>
-                                <Icon name="close" type="material" size={18} color={colors.danger}/>
-                                <Text style={[styles.secondaryActionText, styles.dangerText]}>Cancel</Text>
-                            </TouchableOpacity>
+                            {cancelOrderPressed && (
+                                <TouchableOpacity
+                                    style={[styles.secondaryAction, styles.dangerAction]}
+                                    onPress={() => cancelOrderPressed(order.id)}
+                                    activeOpacity={0.7}>
+                                    <Icon name="close" type="material" size={18} color={colors.danger}/>
+                                    <Text style={[styles.secondaryActionText, styles.dangerText]}>Cancel</Text>
+                                </TouchableOpacity>
+                            )}
                         </View>
                     </View>
                 </View>

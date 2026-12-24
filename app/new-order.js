@@ -1,3 +1,4 @@
+import { useSettings } from '@/lib/settings'
 import { useAudioPlayer } from 'expo-audio'
 import { useRouter } from 'expo-router'
 import React, { useEffect } from 'react'
@@ -11,10 +12,13 @@ export default function NewOrdersScreen() {
     const player = useAudioPlayer(newOrderSound)
     const navigation = useRouter()
 
+    const soundEnabled = useSettings()?.soundEnabled
+
     useEffect(() => {
+        if (!soundEnabled) return
         player.loop = true
         player.play()
-    }, [player])
+    }, [player, soundEnabled])
 
     const dismiss = () => {
         player.pause()

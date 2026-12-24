@@ -1,0 +1,35 @@
+diff --git a/node_modules/expo-modules-core/android/src/main/java/expo/modules/kotlin/activityaware/AppCompatActivityAwareHelper.kt b/node_modules/expo-modules-core/android/src/main/java/expo/modules/kotlin/activityaware/AppCompatActivityAwareHelper.kt
+index c60b49e..ae503ea 100644
+--- a/node_modules/expo-modules-core/android/src/main/java/expo/modules/kotlin/activityaware/AppCompatActivityAwareHelper.kt
++++ b/node_modules/expo-modules-core/android/src/main/java/expo/modules/kotlin/activityaware/AppCompatActivityAwareHelper.kt
+@@ -19,7 +19,7 @@ class AppCompatActivityAwareHelper : AppCompatActivityAware {
+ 
+     activity.runOnUiThread {
+       for (listener in listeners) {
+-        listener.onActivityAvailable(activity)
++        notifyIfRegistered(listener, activity)
+       }
+     }
+   }
+@@ -30,11 +30,20 @@ class AppCompatActivityAwareHelper : AppCompatActivityAware {
+     listeners.add(listener)
+     activityReference.get()?.let { activity ->
+       activity.runOnUiThread {
+-        listener.onActivityAvailable(activity)
++        notifyIfRegistered(listener, activity)
+       }
+     }
+   }
+ 
++  // A listener added while the activity is becoming available gets queued by both functions above.
++  // One-shot listeners remove themselves when called, so skip the second call: it would resume an
++  // already resumed coroutine and crash the app on launch.
++  private fun notifyIfRegistered(listener: OnActivityAvailableListener, activity: AppCompatActivity) {
++    if (listeners.contains(listener)) {
++      listener.onActivityAvailable(activity)
++    }
++  }
++
+   override fun removeOnActivityAvailableListener(listener: OnActivityAvailableListener) {
+     listeners.remove(listener)
+   }

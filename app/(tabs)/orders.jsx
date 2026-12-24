@@ -3,9 +3,10 @@ import ApiManager from '@/apiManager/apiManager.js'
 import OrdersHeader from '@/components/OrdersHeader'
 import OrderStatusTab from '@/components/OrderStatusTab'
 import { colors } from '@/constants/colors'
+import { choosePrintCopies } from '@/lib/choosePrintCopies'
 import { preparePrinter, printOrderReceipt } from '@/services/sunmiPrinter'
 import { Tab, TabView } from '@rneui/themed'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Image, StyleSheet, Text, View } from 'react-native'
@@ -40,17 +41,20 @@ export default function OrdersScreen() {
     const [completedOrders, setCompletedOrders] = useState([])
     const [loading, setLoading] = useState(false)
 
-    useEffect(() => {
+    // Also runs when the new order alert is dismissed, so orders that just arrived are listed.
+    useFocusEffect(useCallback(() => {
         fetchOrders()
-    }, [])
+    }, []))
 
-    const printPressed = useCallback(async (order, address, customer) => {
-        try {
-            await printOrderReceipt(order, address, customer)
-        } catch (error) {
-            console.log(error)
-            toast.show(`Printing failed. ${error}`)
-        }
+    const printPressed = useCallback((order, address, customer) => {
+        choosePrintCopies(`Print order #${order.id}`, async (copies) => {
+            try {
+                await printOrderReceipt(order, address, customer, copies)
+            } catch (error) {
+                console.log(error)
+                toast.show(`Printing failed. ${error}`)
+            }
+        })
     }, [toast])
 
     const fetchOrders = async () => {

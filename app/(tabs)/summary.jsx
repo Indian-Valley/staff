@@ -139,7 +139,7 @@ export default function SummaryScreen() {
                         </View>
                         <View style={styles.revenueDivider}/>
                         <View style={styles.revenueStat}>
-                            <Text style={styles.revenueStatLabel}>{cashOrders.length}x Card Orders</Text>
+                            <Text style={styles.revenueStatLabel}>{cardOrders.length}x Card Orders</Text>
                             <Text style={styles.revenueStatValue}>£{cardOrdersTotal.toFixed(2)}</Text>
                         </View>
 
