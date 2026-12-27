@@ -62,6 +62,11 @@ class ApiManager {
         return APIMethods.post(ENDPOINTS.BROADCAST(), post);
     }
 
+    // How many customers want posts by email and by text as well.
+    static getAudience = () => {
+        return APIMethods.get(ENDPOINTS.AUDIENCE());
+    }
+
     static getAppData = () => {
         return APIMethods.get(ENDPOINTS.APP_DATA());
     }

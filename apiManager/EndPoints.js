@@ -9,6 +9,7 @@ const ENDPOINTS = {
     BULK_CLOSE_ORDERS: () => '/orders/bulk-close',
 
     BROADCAST: () => '/notifications/broadcast',
+    AUDIENCE: () => '/notifications/audience',
 
     ORDER_CUSTOMER_DETAILS: (id) => `/orders/${id}/customer`,
 

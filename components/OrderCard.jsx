@@ -139,14 +139,19 @@ export default function OrderCard({
                     <View style={styles.itemsContainer}>
                         <Text style={styles.itemsHeader}>Order Items</Text>
                         {order.items.map((item, idx) => (
-                            <View key={idx} style={styles.itemRow}>
-                                <View style={styles.itemLeft}>
-                                    <View style={styles.qtyBadge}>
-                                        <Text style={styles.qtyText}>{item.quantity}x</Text>
+                            <View key={idx}>
+                                {item.section && item.section !== order.items[idx - 1]?.section && (
+                                    <Text style={styles.sectionName}>{item.section}</Text>
+                                )}
+                                <View style={styles.itemRow}>
+                                    <View style={styles.itemLeft}>
+                                        <View style={styles.qtyBadge}>
+                                            <Text style={styles.qtyText}>{item.quantity}x</Text>
+                                        </View>
+                                        <Text style={styles.itemName}>{item.short_name ?? item.name}</Text>
                                     </View>
-                                    <Text style={styles.itemName}>{item.name}</Text>
+                                    <Text style={styles.itemPrice}>£{item.price.toFixed(2)}</Text>
                                 </View>
-                                <Text style={styles.itemPrice}>£{item.price.toFixed(2)}</Text>
                             </View>
                         ))}
                         <View style={styles.totalRow}>
@@ -306,6 +311,12 @@ const styles = StyleSheet.create({
         letterSpacing: 0.5,
         textTransform: 'uppercase',
         marginBottom: 10
+    },
+    sectionName: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.primary,
+        marginTop: 6
     },
     itemRow: {
         flexDirection: 'row',

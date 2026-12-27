@@ -14,42 +14,24 @@ import { StatusBar } from 'expo-status-bar'
 import { Icon } from '@rneui/themed'
 import { useFocusEffect, useRouter } from 'expo-router'
 import ApiManager from '@/apiManager/apiManager'
+import SettingsRow from '@/components/SettingsRow'
 import { colors } from '@/constants/colors'
 import { MAX_COPIES, MIN_COPIES, updateSettings, useSettings } from '@/lib/settings'
 import { choosePrintCopies } from '@/lib/choosePrintCopies'
 import { supabase } from '@/lib/supabase'
+import { expo } from '@/app.json'
 import { getPrinterStatus, printTestReceipt } from '@/services/sunmiPrinter'
 
 const SUPPORT_EMAIL = 'support@nexacommerce.co.uk'
 
 function SettingsGroup({ title, children, delay = 0 }) {
     return (
-        <View>
+        <View style={styles.group}>
             <Text style={styles.groupTitle}>{title}</Text>
             <View style={styles.groupCard}>
                 {children}
             </View>
         </View>
-    )
-}
-
-function SettingsRow({ icon, iconColor = colors.textSecondary, iconBg, label, subtitle, onPress, rightElement, isLast = false }) {
-    return (
-        <TouchableOpacity
-            onPress={onPress}
-            activeOpacity={onPress ? 0.6 : 1}
-            style={[styles.row, !isLast && styles.rowBorder]}>
-            <View style={[styles.rowIconBg, { backgroundColor: iconBg || iconColor + '15' }]}>
-                <Icon name={icon} type="material" size={20} color={iconColor} />
-            </View>
-            <View style={styles.rowContent}>
-                <Text style={styles.rowLabel}>{label}</Text>
-                {subtitle && <Text style={styles.rowSubtitle}>{subtitle}</Text>}
-            </View>
-            {rightElement || (
-                onPress && <Icon name="chevron-right" type="material" size={22} color={colors.textMuted} />
-            )}
-        </TouchableOpacity>
     )
 }
 
@@ -342,10 +324,9 @@ export default function SettingsScreen() {
                         icon="info-outline"
                         iconColor={colors.textSecondary}
                         label="App Version"
-                        subtitle="1.0.0"
                         rightElement={
                             <View style={styles.versionBadge}>
-                                <Text style={styles.versionText}>v1.0.0</Text>
+                                <Text style={styles.versionText}>v{expo.version}</Text>
                             </View>
                         }
                     />
@@ -414,37 +395,6 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
     },
 
-    // Row
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        padding: 14,
-        gap: 14,
-    },
-    rowBorder: {
-        borderBottomWidth: 1,
-        borderBottomColor: colors.divider,
-    },
-    rowIconBg: {
-        width: 38,
-        height: 38,
-        borderRadius: 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    rowContent: {
-        flex: 1,
-    },
-    rowLabel: {
-        fontSize: 16,
-        fontWeight: '600',
-        color: colors.text,
-    },
-    rowSubtitle: {
-        fontSize: 13,
-        color: colors.textMuted,
-        marginTop: 1,
-    },
     stepper: {
         flexDirection: 'row',
         alignItems: 'center',

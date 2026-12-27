@@ -99,13 +99,17 @@ export function printTestReceipt(copies) {
         is_asap: true,
         target_time: '00:00:00',
         is_delivery: false,
-        payment_method: 'CASH',
+        payment_method: 'CARD',
+        notes: 'Sample notes for the kitchen',
         items: [
-            { name: 'Sample dish', quantity: 2, price: 5 },
-            { name: 'Sample dish with a longer name', quantity: 1, price: 2.5 }
+            { section: 'STARTERS', name: 'SAMPLE STARTER', quantity: 2, price: 5 },
+            { section: 'MAINS', name: 'SAMPLE MAIN WITH A MUCH LONGER NAME', quantity: 1, price: 12.5 }
         ],
-        other: { 'Subtotal': 12.5, 'Discounts': 1.25, 'Service Fee': 0.5, 'Points Earned': 0 },
-        total_price: 11.75
+        other: {
+            'Subtotal': 22.5, 'Service Fee': 0.5, 'Points Earned': 0,
+            'Payment': { method: 'Visa', last4: '0000', amount: 23 }
+        },
+        total_price: 23
     }, null, null, copies)
 }
 
@@ -117,7 +121,7 @@ async function printReceipt(kind, order, address, customer) {
 
     await SunmiPrinterLibrary.enterPrinterBuffer(true)
     try {
-        if (kind === 'kitchen') sendKitchenCopy(sendLine, order)
+        if (kind === 'kitchen') sendKitchenCopy(sendLine, order, address)
         else sendCustomerCopy(sendLine, order, address, customer)
     } catch (error) {
         // Nothing has printed yet. Leave without committing; the next receipt clears the buffer.
@@ -141,7 +145,11 @@ function withTimeout(promise) {
 }
 
 const PAPER_WIDTH = 576 // printable dots on 80mm paper
-const KITCHEN_ITEM_SIZE = 56
+
+// Characters are half as wide as the font size.
+const lineLength = size => Math.floor(PAPER_WIDTH / (size / 2))
+
+const money = amount => `£${amount.toFixed(2)}`
 
 // Break text into lines of at most `width` characters, between words where possible.
 export function wrapText(text, width) {
@@ -162,59 +170,105 @@ export function wrapText(text, width) {
     return lines
 }
 
-// Only what the kitchen needs to cook the order, large enough to read from a distance.
-function sendKitchenCopy(send, order) {
-    const rule = () => {
-        send(SunmiPrinterLibrary.setFontSize(32))
-        send(SunmiPrinterLibrary.printText('____________________________________'))
-        send(SunmiPrinterLibrary.lineWrap(1))
+/** The items under their headings: [{ title: 'STARTERS', items }]. Orders from before sections have no title. */
+function inSections(items) {
+    const sections = []
+    for (const item of items) {
+        const title = item.section ?? (items.some(({ section }) => section)? 'OTHER' : null)
+        if (sections.length === 0 || sections.at(-1).title !== title) sections.push({ title, items: [] })
+        sections.at(-1).items.push(item)
     }
+    return sections
+}
 
-    send(SunmiPrinterLibrary.setAlignment('center'))
-    send(SunmiPrinterLibrary.setTextStyle('bold', true))
-    send(SunmiPrinterLibrary.setFontSize(64))
-    send(SunmiPrinterLibrary.printText(`#${order.id}`))
-    send(SunmiPrinterLibrary.setFontSize(48))
-    send(SunmiPrinterLibrary.printText(order.is_delivery? 'DELIVERY' : 'COLLECTION'))
-    send(SunmiPrinterLibrary.printText(`${order.is_asap? 'ASAP - ' : 'Due at: '}${formatTargetTime(order.target_time)}`))
-    send(SunmiPrinterLibrary.setFontSize(32))
-    send(SunmiPrinterLibrary.printText(order.customer_name))
-    rule()
+const addressLines = ({ line1, line2, town, postcode }) => [line1, line2, town, postcode].filter(Boolean)
 
-    // Characters are half as wide as the font size. Long names wrap in line with the name rather
-    // than under the quantity.
-    send(SunmiPrinterLibrary.setAlignment('left'))
-    const lineLength = Math.floor(PAPER_WIDTH / (KITCHEN_ITEM_SIZE / 2))
-    const quantityLength = Math.max(...order.items.map(item => `${item.quantity}x `.length))
-    let total = 0
+/** The commands a receipt is made of. Text is wrapped here, as the printer breaks it in the middle of words. */
+function writer(send) {
+    let size = 32
+    const print = line => send(SunmiPrinterLibrary.printText(line))
 
-    for (const item of order.items) {
-        total += item.quantity
-        send(SunmiPrinterLibrary.setFontSize(KITCHEN_ITEM_SIZE))
-        wrapText(item.name, lineLength - quantityLength).forEach((line, i) => {
-            const quantity = i === 0? `${item.quantity}x ` : ''
-            send(SunmiPrinterLibrary.printText(quantity.padEnd(quantityLength) + line))
-        })
-        // A small gap, so wrapped names don't run into the next dish.
-        send(SunmiPrinterLibrary.setFontSize(20))
-        send(SunmiPrinterLibrary.printText(' '))
+    const write = {
+        size: value => {
+            size = value
+            send(SunmiPrinterLibrary.setFontSize(value))
+        },
+        bold: on => send(SunmiPrinterLibrary.setTextStyle('bold', on)),
+        align: side => send(SunmiPrinterLibrary.setAlignment(side)),
+        gap: lines => send(SunmiPrinterLibrary.lineWrap(lines)),
+        text: text => {
+            for (const paragraph of String(text).split('\n')) {
+                const lines = wrapText(paragraph, lineLength(size))
+                if (lines.length > 0) lines.forEach(print)
+                else print(' ')
+            }
+        },
+        // `right` goes at the end of the first line. More lines start under the text after `indent`.
+        // One character is left free, in case the printer's £ is wider than its other characters.
+        row: (left, right = '', indent = '') => {
+            const width = lineLength(size) - 1
+            const [first, ...rest] = wrapText(left, width - indent.length - (right? right.length + 1 : 0))
+            print(indent + first + right.padStart(width - indent.length - first.length))
+            rest.forEach(line => print(' '.repeat(indent.length) + line))
+        },
+        rule: () => {
+            const before = size
+            write.size(32)
+            print('_'.repeat(lineLength(32)))
+            write.gap(1)
+            write.size(before)
+        }
     }
+    return write
+}
+
+// Only what's needed to cook the order and hand it over, large enough to read from a distance.
+function sendKitchenCopy(send, order, address) {
+    const { size, bold, align, gap, text, row, rule } = writer(send)
+
+    align('center')
+    bold(true)
+    size(56)
+    text(`#${order.id}`)
+    size(40)
+    text(order.is_delivery? 'DELIVERY' : 'COLLECTION')
+    text(`${order.is_asap? 'ASAP - ' : 'Due at: '}${formatTargetTime(order.target_time)}`)
     rule()
+    align('left')
 
     if (order.notes) {
-        send(SunmiPrinterLibrary.setFontSize(40))
-        send(SunmiPrinterLibrary.printText('NOTES'))
-        for (const paragraph of order.notes.split('\n')) {
-            wrapText(paragraph, Math.floor(PAPER_WIDTH / 20)).forEach(line => send(SunmiPrinterLibrary.printText(line)))
-        }
+        text('NOTES')
+        text(order.notes)
         rule()
     }
 
-    send(SunmiPrinterLibrary.setAlignment('center'))
-    send(SunmiPrinterLibrary.setFontSize(40))
-    send(SunmiPrinterLibrary.printText(`${total} item${total === 1? '' : 's'}`))
-    send(SunmiPrinterLibrary.setTextStyle('bold', false))
-    send(SunmiPrinterLibrary.lineWrap(4))
+    const quantityLength = Math.max(...order.items.map(item => `${item.quantity}x `.length))
+
+    inSections(order.items).forEach(({ title, items }, i) => {
+        size(32)
+        if (title && i > 0) text(' ')
+        if (title) text(`${title} `.padEnd(lineLength(32), '-'))
+        for (const item of items) {
+            size(48)
+            row(item.short_name ?? item.name, '', `${item.quantity}x `.padEnd(quantityLength))
+            // A small gap, so wrapped names don't run into the next dish.
+            size(16)
+            text(' ')
+        }
+    })
+    rule()
+
+    const total = order.items.reduce((sum, item) => sum + item.quantity, 0)
+    align('center')
+    size(36)
+    text(`${total} item${total === 1? '' : 's'}`)
+    rule()
+
+    align('left')
+    text(order.customer_name)
+    bold(false)
+    if (order.is_delivery) (address? addressLines(address) : ['Address not loaded']).forEach(text)
+    gap(4)
 }
 
 // Times come from the database as HH:MM:SS.
@@ -223,153 +277,118 @@ function formatTargetTime(time) {
 }
 
 function sendCustomerCopy(send, order, address, customer) {
+    const { size, bold, align, gap, text, row, rule } = writer(send)
     const date = new Date(order.created_at)
     const other = order.other ?? {} // missing on the oldest orders
 
     sendLogo(send)
 
-    send(SunmiPrinterLibrary.lineWrap(1))
-    send(SunmiPrinterLibrary.setAlignment('center'))
-    send(SunmiPrinterLibrary.setTextStyle('bold', true))
-    send(SunmiPrinterLibrary.setFontSize(46))
-    send(SunmiPrinterLibrary.printText('Indian Valley'))
-    send(SunmiPrinterLibrary.setFontSize(32))
-    send(SunmiPrinterLibrary.printText('Restaurant & Takeaway'))
-    send(SunmiPrinterLibrary.printText('___________________________________'))
-    send(SunmiPrinterLibrary.lineWrap(1))
-    send(SunmiPrinterLibrary.setTextStyle('bold', false))
-    send(SunmiPrinterLibrary.setFontSize(28))
-    send(SunmiPrinterLibrary.printText('59 Cotmandene Crescent'))
-    send(SunmiPrinterLibrary.printText('St Pauls Cray, Orpington'))
-    send(SunmiPrinterLibrary.printText('BR5 2RA'))
-    send(SunmiPrinterLibrary.printText('Tel. 0208 300 8088'))
-    send(SunmiPrinterLibrary.setFontSize(32))
-    send(SunmiPrinterLibrary.printText('___________________________________'))
-    send(SunmiPrinterLibrary.lineWrap(1))
+    gap(1)
+    align('center')
+    bold(true)
+    size(46)
+    text('Indian Valley')
+    size(32)
+    text('Restaurant & Takeaway')
+    rule()
+    bold(false)
+    size(28)
+    text('59 Cotmandene Crescent')
+    text('St Pauls Cray, Orpington')
+    text('BR5 2RA')
+    text('Tel. 0208 300 8088')
+    rule()
 
-    send(SunmiPrinterLibrary.setAlignment('left'))
-    send(SunmiPrinterLibrary.setFontSize(26))
-    send(SunmiPrinterLibrary.printText(`Order #${order.id}`))
-    send(SunmiPrinterLibrary.printText(`Placed at ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')} on ${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`))
-    send(SunmiPrinterLibrary.lineWrap(1))
+    align('left')
+    size(26)
+    text(`Order #${order.id}`)
+    text(`Placed at ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')} on ${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`)
+    gap(1)
 
-    send(SunmiPrinterLibrary.setAlignment('center'))
-    send(SunmiPrinterLibrary.setFontSize(48))
-    send(SunmiPrinterLibrary.setTextStyle('bold', true))
-    send(SunmiPrinterLibrary.printText(`${order.is_asap? 'ASAP - ' : 'Due at: '}${formatTargetTime(order.target_time)}`))
-    send(SunmiPrinterLibrary.lineWrap(2))
+    align('center')
+    size(48)
+    bold(true)
+    text(`${order.is_asap? 'ASAP - ' : 'Due at: '}${formatTargetTime(order.target_time)}`)
+    gap(2)
 
-    send(SunmiPrinterLibrary.setAlignment('left'))
-    send(SunmiPrinterLibrary.setFontSize(36))
+    align('left')
+    size(36)
+    text(order.is_delivery? 'DELIVERY' : 'COLLECTION')
+    bold(false)
+    text(order.customer_name)
+    if (order.is_delivery) addressLines(address).forEach(text)
+    else if (customer?.tel) text(customer.tel)
+    size(32)
+    rule()
 
-    if (order.is_delivery) {
-        send(SunmiPrinterLibrary.printText('DELIVERY'))
-        send(SunmiPrinterLibrary.setTextStyle('bold', false))
-        send(SunmiPrinterLibrary.printText(order.customer_name))
-
-        send(SunmiPrinterLibrary.printText(address.line1))
-        if (address.line2) send(SunmiPrinterLibrary.printText(address.line2))
-        send(SunmiPrinterLibrary.printText(address.town))
-        send(SunmiPrinterLibrary.printText(address.postcode))
-
-    } else {
-        send(SunmiPrinterLibrary.printText(`COLLECTION`))
-        send(SunmiPrinterLibrary.setTextStyle('bold', false))
-
-        send(SunmiPrinterLibrary.printText(order.customer_name))
-        if (customer?.tel) send(SunmiPrinterLibrary.printText(customer.tel))
+    const printNotes = (title, notes) => {
+        bold(true)
+        text(title)
+        bold(false)
+        gap(1)
+        text(notes)
+        rule()
     }
-    send(SunmiPrinterLibrary.setFontSize(32))
-    send(SunmiPrinterLibrary.printText('____________________________________'))
-    send(SunmiPrinterLibrary.lineWrap(1))
+    if (order.notes) printNotes('NOTES', order.notes)
+    if (address?.delivery_notes) printNotes('DELIVERY INSTRUCTIONS', address.delivery_notes)
 
-    if (order.notes) {
-        send(SunmiPrinterLibrary.setTextStyle('bold', true))
-        send(SunmiPrinterLibrary.printText('NOTES'))
-        send(SunmiPrinterLibrary.setTextStyle('bold', false))
+    const quantityLength = Math.max(...order.items.map(item => `${item.quantity}x `.length))
 
-        send(SunmiPrinterLibrary.lineWrap(1))
-        send(SunmiPrinterLibrary.setAlignment('left'))
-        send(SunmiPrinterLibrary.printText(order.notes))
-        send(SunmiPrinterLibrary.printText('____________________________________'))
-        send(SunmiPrinterLibrary.lineWrap(1))
+    for (const { title, items } of inSections(order.items)) {
+        if (title) {
+            bold(true)
+            text(title)
+            bold(false)
+        }
+        for (const item of items) {
+            row(item.short_name ?? item.name, money(item.price * item.quantity), `${item.quantity}x `.padEnd(quantityLength))
+        }
+        gap(1)
     }
 
-    if (address?.delivery_notes) {
-        send(SunmiPrinterLibrary.setTextStyle('bold', true))
-        send(SunmiPrinterLibrary.printText('DELIVERY INSTRUCTIONS'))
-        send(SunmiPrinterLibrary.setTextStyle('bold', false))
+    if (other['Subtotal']) row('Subtotal', money(other['Subtotal']))
+    rule()
 
-        send(SunmiPrinterLibrary.lineWrap(1))
-        send(SunmiPrinterLibrary.setAlignment('left'))
-        send(SunmiPrinterLibrary.printText(address.delivery_notes))
-        send(SunmiPrinterLibrary.printText('____________________________________'))
-        send(SunmiPrinterLibrary.lineWrap(1))
-    }
-
-
-    send(SunmiPrinterLibrary.printColumnsText(['Q.', 'Items', 'Price'], [4, 22, 8], ['left', 'left', 'left']))
-
-    const printOrderItemLine = (quantity, item, price) =>
-        send(SunmiPrinterLibrary.printColumnsText(
-            [`${quantity}x`, item, `£${price.toFixed(2)}`],
-            [4, 22, 8],
-            ['right', 'left', 'right']
-        ))
-
-    for (const item of order.items) {
-        printOrderItemLine(item.quantity, item.name, item.price * item.quantity)
-    }
-
-    send(SunmiPrinterLibrary.lineWrap(1))
-    if (other.Subtotal) send(SunmiPrinterLibrary.printColumnsText(['Subtotal', `£${other.Subtotal.toFixed(2)}`], [14, 20], ['left', 'right']))
-
-    send(SunmiPrinterLibrary.printText('____________________________________'))
-    send(SunmiPrinterLibrary.lineWrap(1))
-
-    if (other['Discounts']) send(SunmiPrinterLibrary.printColumnsText(['Discount', `-£${other['Discounts'].toFixed(2)}`], [14, 20], ['left', 'right']))
+    if (other['Discounts']) row('Discount', `-${money(other['Discounts'])}`)
     if (other['Points Redeemed']) {
         const points = other['Points Redeemed']
-        send(SunmiPrinterLibrary.printColumnsText([`${points} Points Redeemed`, `-£${(points/100).toFixed(2)}`], [14, 20], ['left', 'right']))
-        send(SunmiPrinterLibrary.setAlignment('left'))
-        send(SunmiPrinterLibrary.setFontSize(20))
-        send(SunmiPrinterLibrary.printText('£5 per 500 Points Redeemed'))
-        send(SunmiPrinterLibrary.setFontSize(32))
+        row(`${points} Points Redeemed`, `-${money(points / 100)}`)
+        size(20)
+        text('£5 per 500 Points Redeemed')
+        size(32)
     }
-    if (other['Delivery Fee']) send(SunmiPrinterLibrary.printColumnsText(['Delivery Fee', `£${other['Delivery Fee'].toFixed(2)}`], [14, 20], ['left', 'right']))
-    if (other['Service Fee']) send(SunmiPrinterLibrary.printColumnsText(['Service Fee', `£${other['Service Fee'].toFixed(2)}`], [14, 20], ['left', 'right']))
+    if (other['Delivery Fee']) row('Delivery Fee', money(other['Delivery Fee']))
+    if (other['Service Fee']) row('Service Fee', money(other['Service Fee']))
+    row('Total', money(order.total_price))
+    rule()
 
-    send(SunmiPrinterLibrary.printColumnsText(['Total', `£${order.total_price.toFixed(2)}`], [14, 20], ['left', 'right']))
+    align('center')
+    size(40)
+    text(order.payment_method === 'CASH'? 'Customer to Pay' : 'Paid by Card')
+    size(32)
 
-    send(SunmiPrinterLibrary.printText('____________________________________'))
-    send(SunmiPrinterLibrary.lineWrap(1))
-    send(SunmiPrinterLibrary.setFontSize(40))
-    send(SunmiPrinterLibrary.setAlignment('center'))
-
-    if (order.payment_method==='CASH') {
-        send(SunmiPrinterLibrary.printText(`Customer to Pay`))
-    } else {
-        send(SunmiPrinterLibrary.printText(`Paid by Card`))
+    const payment = other['Payment'] // missing on cash orders, and on card orders from before it was saved
+    if (payment) {
+        gap(1)
+        align('left')
+        if (payment.wallet) row('Paid with', payment.wallet)
+        if (payment.last4) row('Card', `${payment.method} **** ${payment.last4}`)
+        row('Amount', money(payment.amount))
+        align('center')
     }
-    send(SunmiPrinterLibrary.setFontSize(32))
-    send(SunmiPrinterLibrary.printText('____________________________________'))
-    send(SunmiPrinterLibrary.lineWrap(1))
+    rule()
 
     if (other['Points Earned']) {
-        send(SunmiPrinterLibrary.printText(`You earned ${other['Points Earned']} points`))
-        send(SunmiPrinterLibrary.printText(`on this order! `))
-        send(SunmiPrinterLibrary.printText('____________________________________'))
-        send(SunmiPrinterLibrary.lineWrap(1))
+        text(`You earned ${other['Points Earned']} points`)
+        text('on this order!')
+        rule()
     }
-    send(SunmiPrinterLibrary.setAlignment('left'))
 
-    send(SunmiPrinterLibrary.setAlignment('center'))
     send(SunmiPrinterLibrary.printQRCode('https://www.indianvalley.co.uk/', 8, 'middle'))
-    send(SunmiPrinterLibrary.lineWrap(2))
+    gap(2)
 
-    send(SunmiPrinterLibrary.setAlignment('center'))
-    send(SunmiPrinterLibrary.setFontSize(24))
-    send(SunmiPrinterLibrary.printText('Order online and book tables through'))
-    send(SunmiPrinterLibrary.printText('www.indianvalley.co.uk'))
-    send(SunmiPrinterLibrary.lineWrap(4))
+    size(24)
+    text('Order online and book tables through')
+    text('www.indianvalley.co.uk')
+    gap(4)
 }

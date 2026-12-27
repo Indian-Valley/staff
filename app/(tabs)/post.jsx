@@ -1,11 +1,12 @@
 import ApiManager from '@/apiManager/apiManager'
-import React, { useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import {
     Alert,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
     StyleSheet,
+    Switch,
     Text,
     TextInput,
     TouchableOpacity,
@@ -14,6 +15,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { Icon } from '@rneui/themed'
+import { useFocusEffect } from 'expo-router'
+import SettingsRow from '@/components/SettingsRow'
 import { colors } from '@/constants/colors'
 
 const CATEGORIES = [
@@ -23,25 +26,59 @@ const CATEGORIES = [
     { key: 'event', label: 'Event', icon: 'event', color: colors.statusWaiting },
 ]
 
+// Texts are off for each new post, as they cost money.
+const ALSO_BY = { email: true, sms: false }
+
+// The SMS Works charges 4.4p plus VAT for up to 160 letters, or for each 153 when there are more.
+const PENCE_PER_TEXT = 5
+const ADDED_TO_TEXTS = 92 // the restaurant's name, and a link for not getting any more
+
+const countCustomers = n => `${n} customer${n === 1 ? '' : 's'}`
+
+function textsCost(customers, post) {
+    const letters = post.length + ADDED_TO_TEXTS
+    const pence = customers * PENCE_PER_TEXT * (letters <= 160 ? 1 : Math.ceil(letters / 153))
+    return pence < 100 ? `${pence}p` : `£${(pence / 100).toFixed(2)}`
+}
+
 export default function PostScreen() {
     const [title, setTitle] = useState('')
     const [body, setBody] = useState('')
     const [selectedCategory, setSelectedCategory] = useState(null)
     const [posting, setPosting] = useState(false)
+    const [alsoBy, setAlsoBy] = useState(ALSO_BY)
+    const [audience, setAudience] = useState(null) // null until loaded from the server
+
+    useFocusEffect(useCallback(() => {
+        ApiManager.getAudience()
+            .then(res => { if (res.success) setAudience(res.data) })
+            .catch(error => console.log('Failed to load who wants offers', error))
+    }, []))
 
     const isValid = title.trim().length > 0 && body.trim().length > 0 && selectedCategory !== null
+
+    // Neither can be used until it's set up on the server, which gives null for one that isn't.
+    const { email = null, sms = null, mostEmails } = audience ?? {}
+    const byEmail = alsoBy.email && email > 0 && email <= mostEmails
+    const bySms = alsoBy.sms && sms > 0
+    const cost = textsCost(sms, title.trim() + body.trim())
 
     const send = async () => {
         setPosting(true)
         try {
-            const res = await ApiManager.broadcast({ category: selectedCategory, title, message: body })
+            const res = await ApiManager.broadcast({ category: selectedCategory, title, message: body, email: byEmail, sms: bySms })
             if (!res.success) throw new Error(res.error)
 
-            const { customers, pushed } = res.data
+            const { customers, pushed, emailed, texted } = res.data
             setTitle('')
             setBody('')
             setSelectedCategory(null)
-            Alert.alert('Posted!', `Sent to ${customers} customer${customers === 1? '' : 's'} in the app, with a push notification to ${pushed} phone${pushed === 1? '' : 's'}.`)
+            setAlsoBy(ALSO_BY)
+            Alert.alert('Posted!', [
+                `Sent to ${countCustomers(customers)} in the app, with a push notification to ${pushed} phone${pushed === 1? '' : 's'}.`,
+                byEmail && (emailed > 0? `Emailed to ${countCustomers(emailed)}.` : 'The emails couldn\'t be sent.'),
+                bySms && (texted > 0? `Texted to ${countCustomers(texted)}.` : 'The texts couldn\'t be sent.')
+            ].filter(Boolean).join('\n'))
         } catch (error) {
             console.log('Failed to post', error)
             Alert.alert('Could not post', error?.message ?? String(error))
@@ -52,7 +89,11 @@ export default function PostScreen() {
 
     const handlePost = () => {
         if (!isValid || posting) return
-        Alert.alert('Send to all customers?', 'This can\'t be undone.', [
+        const extras = [
+            byEmail && `emailed to ${countCustomers(email)}`,
+            bySms && `texted to ${countCustomers(sms)} for about ${cost}`
+        ].filter(Boolean).join(' and ')
+        Alert.alert('Send to all customers?', `${extras && `It will also be ${extras}. `}This can't be undone.`, [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Send', onPress: send }
         ])
@@ -112,7 +153,7 @@ export default function PostScreen() {
                     </View>
 
                     {/* Title Input */}
-                    <View>
+                    <View style={styles.inputGroup}>
                         <Text style={styles.sectionLabel}>Title</Text>
                         <View style={styles.inputContainer}>
                             <TextInput
@@ -128,7 +169,7 @@ export default function PostScreen() {
                     </View>
 
                     {/* Body Input */}
-                    <View>
+                    <View style={styles.inputGroup}>
                         <Text style={styles.sectionLabel}>Message</Text>
                         <View style={[styles.inputContainer, styles.bodyContainer]}>
                             <TextInput
@@ -144,6 +185,53 @@ export default function PostScreen() {
                             <Text style={styles.charCount}>{body.length}/500</Text>
                         </View>
                     </View>
+
+                    {/* Email and Texts */}
+                    {(email !== null || sms !== null) && (
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.sectionLabel}>Also send by</Text>
+                            <View style={styles.alsoCard}>
+                                {email !== null && (
+                                    <SettingsRow
+                                        icon="mail-outline"
+                                        iconColor={colors.info}
+                                        label="Email"
+                                        subtitle={email === 0? 'No customers have asked for this yet'
+                                            : email > mostEmails? `${countCustomers(email)} is more than the email plan allows`
+                                            : `${countCustomers(email)} asked for this`}
+                                        rightElement={
+                                            <Switch
+                                                value={byEmail}
+                                                disabled={email === 0 || email > mostEmails}
+                                                onValueChange={value => setAlsoBy({ ...alsoBy, email: value })}
+                                                trackColor={{ false: colors.border, true: colors.info + '60' }}
+                                                thumbColor={byEmail? colors.info : colors.textMuted}
+                                            />
+                                        }
+                                        isLast={sms === null}
+                                    />
+                                )}
+                                {sms !== null && (
+                                    <SettingsRow
+                                        icon="sms"
+                                        iconColor={colors.success}
+                                        label="Text message"
+                                        subtitle={sms === 0? 'No customers have asked for this yet' : `${countCustomers(sms)} asked for this (${cost})`}
+                                        rightElement={
+                                            <Switch
+                                                value={bySms}
+                                                disabled={sms === 0}
+                                                onValueChange={value => setAlsoBy({ ...alsoBy, sms: value })}
+                                                trackColor={{ false: colors.border, true: colors.success + '60' }}
+                                                thumbColor={bySms? colors.success : colors.textMuted}
+                                            />
+                                        }
+                                        isLast
+                                    />
+                                )}
+                            </View>
+                        </View>
+                    )}
 
                     {/* Preview Card */}
                     {(title.trim() || body.trim()) && (
@@ -300,6 +388,16 @@ const styles = StyleSheet.create({
         fontSize: 11,
         color: colors.textMuted,
         fontWeight: '500',
+    },
+
+    // Email and Texts
+    alsoCard: {
+        marginHorizontal: 16,
+        backgroundColor: colors.surface,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: colors.border,
+        overflow: 'hidden',
     },
 
     // Preview
