@@ -57,7 +57,7 @@ let printQueue = Promise.resolve()
  * Print receipts for the given order, waiting for staff to tear off the previous one. Rejects without printing if the printer isn't ready.
  * @param {object} order - the order object
  * @param {object} address - the order's delivery address if needed
- * @param {object} customer - the customer who's making this order if needed
+ * @param {object} customer - who placed the order: null if they've deleted their account, undefined if it hasn't loaded
  * @param {object} copies - how many of each to print: { kitchen, customer }
  * @param {object} options
  * @param {number} options.skip - how many of those have already been printed
@@ -110,7 +110,7 @@ export function printTestReceipt(copies) {
             'Payment': { method: 'Visa', last4: '0000', amount: 23 }
         },
         total_price: 23
-    }, null, null, copies)
+    }, null, { tel: '07700 900123' }, copies)
 }
 
 // Sends the whole receipt as one buffered job. Waiting for the printer after every line took 10-20
@@ -182,6 +182,9 @@ function inSections(items) {
 }
 
 const addressLines = ({ line1, line2, town, postcode }) => [line1, line2, town, postcode].filter(Boolean)
+
+// The last line of both copies, to check what's in the bag against.
+const itemCount = order => `Order Items: ${order.items.reduce((sum, item) => sum + item.quantity, 0)}`
 
 /** The commands a receipt is made of. Text is wrapped here, as the printer breaks it in the middle of words. */
 function writer(send) {
@@ -258,16 +261,15 @@ function sendKitchenCopy(send, order, address) {
     })
     rule()
 
-    const total = order.items.reduce((sum, item) => sum + item.quantity, 0)
-    align('center')
     size(36)
-    text(`${total} item${total === 1? '' : 's'}`)
-    rule()
-
-    align('left')
     text(order.customer_name)
     bold(false)
     if (order.is_delivery) (address? addressLines(address) : ['Address not loaded']).forEach(text)
+    rule()
+
+    align('center')
+    bold(true)
+    text(itemCount(order))
     gap(4)
 }
 
@@ -305,19 +307,16 @@ function sendCustomerCopy(send, order, address, customer) {
     text(`Placed at ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')} on ${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`)
     gap(1)
 
-    align('center')
-    size(48)
+    size(36)
     bold(true)
     text(`${order.is_asap? 'ASAP - ' : 'Due at: '}${formatTargetTime(order.target_time)}`)
-    gap(2)
+    gap(1)
 
-    align('left')
-    size(36)
     text(order.is_delivery? 'DELIVERY' : 'COLLECTION')
     bold(false)
     text(order.customer_name)
+    text(customer === undefined? 'Phone number not loaded' : customer?.tel || 'No phone number')
     if (order.is_delivery) addressLines(address).forEach(text)
-    else if (customer?.tel) text(customer.tel)
     size(32)
     rule()
 
@@ -390,5 +389,10 @@ function sendCustomerCopy(send, order, address, customer) {
     size(24)
     text('Order online and book tables through')
     text('www.indianvalley.co.uk')
+    rule()
+
+    size(36)
+    bold(true)
+    text(itemCount(order))
     gap(4)
 }

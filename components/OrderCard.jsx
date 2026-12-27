@@ -22,7 +22,7 @@ export default function OrderCard({
     const statusColor = order.is_delivery? colors.info : colors.statusPreparing
 
     const [address, setAddress] = useState(null)
-    const [customer, setCustomer] = useState(null)
+    const [customer, setCustomer] = useState() // undefined until it loads, null if the order has none
 
     useEffect(() => {
         const fetchAddress = async () => {
