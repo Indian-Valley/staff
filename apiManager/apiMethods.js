@@ -1,63 +1,59 @@
+import ENDPOINTS from '@/apiManager/EndPoints'
+import { getAccessToken } from '@/lib/auth'
 import EventSource from 'react-native-sse'
 
-import ENDPOINTS from './EndPoints'
-import { getAccessToken } from '@/lib/supabase'
-
 const BASE_URL = 'https://indian-valley-server.onrender.com'
-// const BASE_URL = 'http://192.168.1.33:3000'
 
+// Long enough for the server to start up, if it has been asleep.
+const TIMEOUT = 60_000
 
-class APIMethods {
-    // Every request carries the signed-in staff member's token; the server checks the staff role.
-    static async apiRequest(method, url, body = {}) {
-        const token = await getAccessToken()
-        const headers = {}
-        if (token) headers.Authorization = `Bearer ${token}`
+/**
+ * Sends a request as the signed-in member of staff; the server checks that they are one. Gives the
+ * server's answer, or throws an error whose message can be shown to staff.
+ */
+async function request(method, url, body) {
+    const token = await getAccessToken()
 
-        const hasBody = Object.keys(body).length > 0
-        if (hasBody) headers['Content-Type'] = 'application/json'
+    const giveUp = new AbortController()
+    const timer = setTimeout(() => giveUp.abort(), TIMEOUT)
 
-        const res = await fetch(BASE_URL + url, {
+    let answer
+    try {
+        const response = await fetch(BASE_URL + url, {
             method,
-            headers,
-            ...(hasBody ? { body: JSON.stringify(body) } : {})
-        })
-        return res.json()
-    }
-
-    static get(url) {
-        return this.apiRequest('GET', url)
-    }
-
-    static post(url, data) {
-        return this.apiRequest('POST', url, data)
-    }
-
-    static put(url, data) {
-        return this.apiRequest('PUT', url, data)
-    }
-
-    static patch(url, data) {
-        return this.apiRequest('PATCH', url, data)
-    }
-
-    static delete(url) {
-        return this.apiRequest('DELETE', url)
-    }
-
-    // SSE can't change its headers once connected, so the caller passes a fresh token each
-    // time it (re)connects. See app/(tabs)/_layout.jsx.
-    static events(token) {
-        return new EventSource(BASE_URL + ENDPOINTS.EVENTS(), {
+            signal: giveUp.signal,
             headers: {
-                'Content-Type': 'text/event-stream',
-                Authorization: `Bearer ${token}`
+                ...(token && { Authorization: `Bearer ${token}` }),
+                ...(body && { 'Content-Type': 'application/json' })
             },
-            method: 'GET',
-            pollingInterval: 25000
+            body: body && JSON.stringify(body)
         })
+        answer = await response.json()
+    } catch (error) {
+        console.log(`${method} ${url} failed`, error)
+        // The server always answers in JSON, so anything else came from in between.
+        throw new Error('Can\'t reach the server. Check the connection.')
+    } finally {
+        clearTimeout(timer)
     }
+
+    if (answer?.error) throw new Error(answer.error)
+    return answer
 }
 
+const APIMethods = {
+    get: (url) => request('GET', url),
+    post: (url, data) => request('POST', url, data),
+    patch: (url, data) => request('PATCH', url, data),
+    delete: (url) => request('DELETE', url),
+
+    // It can't change its headers once connected, so the caller passes a fresh token each time it
+    // (re)connects. See services/live.js.
+    events: (token) => new EventSource(BASE_URL + ENDPOINTS.EVENTS(), {
+        headers: { Authorization: `Bearer ${token}` },
+        timeoutBeforeConnection: 0,
+        pollingInterval: 2_000 // when the server closes it, which it does to restart
+    })
+}
 
 export default APIMethods

@@ -1,60 +1,44 @@
-import { colors } from '@/constants/colors'
+import { IconTile } from '@/components/ui/Icon'
+import Text from '@/components/ui/Text'
 import { confirmTornOff, useTearOffPrompt } from '@/services/tearOff'
-import { Icon } from '@rneui/themed'
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { useTheme } from '@/theme/ThemeContext'
+import { useEffect } from 'react'
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native'
 
+/** Covers everything, even the new order alert, until staff say they've torn off the last receipt. */
 export default function TearOffPrompt() {
     const waiting = useTearOffPrompt()
+    return waiting && <Prompt message={waiting.message}/>
+}
 
-    if (!waiting) return null
+function Prompt({ message }) {
 
-    // Covers every screen, including the new order alert, until staff tap the button. A plain view
-    // rather than a Modal, whose content collapses to nothing on the Sunmi.
+    const { colors } = useTheme()
+
+    // There's a receipt waiting, so it can't be closed without printing it.
+    useEffect(() => {
+        const back = BackHandler.addEventListener('hardwareBackPress', () => true)
+        return () => back.remove()
+    }, [])
+
     return (
-        <View style={styles.container}>
-            <Icon name="receipt-long" type="material" size={72} color={colors.primary}/>
-            <Text style={styles.title}>Tear off the receipt</Text>
-            <Text style={styles.message}>{waiting.message}</Text>
-            <TouchableOpacity onPress={confirmTornOff} accessibilityRole="button" style={styles.button}>
-                <Text style={styles.buttonText}>Done, print next</Text>
-            </TouchableOpacity>
+        <View style={[StyleSheet.absoluteFill, styles.page, { backgroundColor: colors.background }]}>
+            <IconTile name="receipt-text" size={104}/>
+            <View style={styles.words}>
+                <Text variant="display" center>Tear off the receipt</Text>
+                <Text variant="heading" tone="muted" center>{message}</Text>
+            </View>
+            <Pressable onPress={confirmTornOff}
+                       accessibilityRole="button"
+                       style={({ pressed }) => [styles.button, { backgroundColor: colors.link, opacity: pressed? 0.7 : 1 }]}>
+                <Text variant="title" tone="onFill">Done, print next</Text>
+            </Pressable>
         </View>
     )
 }
 
 const styles = StyleSheet.create({
-    container: {
-        ...StyleSheet.absoluteFillObject,
-        zIndex: 10,
-        elevation: 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-        gap: 16,
-        backgroundColor: colors.background,
-    },
-    title: {
-        fontSize: 28,
-        fontWeight: '800',
-        color: colors.text,
-        textAlign: 'center',
-    },
-    message: {
-        fontSize: 18,
-        color: colors.textSecondary,
-        textAlign: 'center',
-    },
-    button: {
-        alignSelf: 'stretch',
-        marginTop: 24,
-        paddingVertical: 28,
-        borderRadius: 16,
-        alignItems: 'center',
-        backgroundColor: colors.primary,
-    },
-    buttonText: {
-        fontSize: 22,
-        fontWeight: '700',
-        color: colors.textOnPrimary,
-    },
+    page: { alignItems: 'center', justifyContent: 'center', gap: 28, padding: 24 },
+    words: { gap: 8 },
+    button: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', minHeight: 96, borderRadius: 28 }
 })

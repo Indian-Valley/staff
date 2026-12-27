@@ -1,35 +1,15 @@
+import { addressLines, dueTime, itemCount } from '@/lib/orderInfo'
+import { LOGO_WIDTH, logoImageBase64 } from '@/services/receiptLogo'
+import { receiptPrinted, waitForTearOff } from '@/services/tearOff'
 import * as SunmiPrinterLibrary from '@mitsuharu/react-native-sunmi-printer-library'
-import { receiptPrinted, waitForTearOff } from './tearOff'
-import { LOGO_WIDTH, logoImageBase64 } from '../components/Logo'
 
 const PRINT_TIMEOUT = 30_000
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December']
 
-/**
- * Initialise the Sunmi printer and return printer info.
- * @returns {Promise<object>} printer info
- */
-export async function preparePrinter() {
-    await SunmiPrinterLibrary.prepare()
-    const printerInfo = await SunmiPrinterLibrary.getPrinterInfo()
-
-    console.log(`serialNumber is ${printerInfo.serialNumber}`)
-    console.log(`printerVersion is ${printerInfo.printerVersion}`)
-    console.log(`serviceVersion is ${printerInfo.serviceVersion}`)
-    console.log(`printerModal is ${printerInfo.printerModal}`)
-    console.log(`paperWidth is ${printerInfo.paperWidth}`)
-    console.log(`pixelWidth is ${printerInfo.pixelWidth}`)
-
-    const printedLength = await SunmiPrinterLibrary.getPrintedLength()
-    console.log(`printedLength is ${printedLength}`)
-
-    const { value, description } = await SunmiPrinterLibrary.getPrinterState()
-    console.log(`getPrinterState is (${value}, ${description}).`)
-
-    return printerInfo
-}
+/** Connects to the printer, so that the first receipt doesn't have to wait for it. */
+export const preparePrinter = () => SunmiPrinterLibrary.prepare()
 
 /**
  * Current printer state. `ready` is false when it can't print, and `description` says why.
@@ -55,15 +35,13 @@ let printQueue = Promise.resolve()
 
 /**
  * Print receipts for the given order, waiting for staff to tear off the previous one. Rejects without printing if the printer isn't ready.
- * @param {object} order - the order object
- * @param {object} address - the order's delivery address if needed
- * @param {object} customer - who placed the order: null if they've deleted their account, undefined if it hasn't loaded
+ * @param {object} order - the order, with its `address` if it's a delivery, and the `customer` who placed it (null if they've deleted their account)
  * @param {object} copies - how many of each to print: { kitchen, customer }
  * @param {object} options
  * @param {number} options.skip - how many of those have already been printed
  * @param {function} options.onCopyPrinted - called (and awaited) after each copy has printed
  */
-export function printOrderReceipt(order, address, customer, copies, { skip = 0, onCopyPrinted } = {}) {
+export function printOrder(order, copies, { skip = 0, onCopyPrinted } = {}) {
     // Kitchen first, so cooking can start.
     const kinds = [
         ...Array(copies.kitchen ?? 0).fill('kitchen'),
@@ -71,15 +49,11 @@ export function printOrderReceipt(order, address, customer, copies, { skip = 0, 
     ].slice(skip)
 
     const job = printQueue.then(async () => {
-        if (order.is_delivery && !address && kinds.includes('customer')) {
-            throw new Error('The delivery address has not loaded yet')
-        }
-
         for (const kind of kinds) {
             await waitForTearOff(`${kind === 'kitchen'? 'Kitchen' : 'Customer'} copy of order #${order.id} prints next`)
             const { ready, description } = await getPrinterStatus()
             if (!ready) throw new Error(description)
-            await printReceipt(kind, order, address, customer)
+            await printReceipt(kind, order)
             receiptPrinted()
             await onCopyPrinted?.()
         }
@@ -92,7 +66,7 @@ export function printOrderReceipt(order, address, customer, copies, { skip = 0, 
  * Print a sample receipt, to check the printer and the layout.
  */
 export function printTestReceipt(copies) {
-    return printOrderReceipt({
+    return printOrder({
         id: 'TEST',
         created_at: new Date().toISOString(),
         customer_name: 'TEST PRINT - NOT AN ORDER',
@@ -109,20 +83,21 @@ export function printTestReceipt(copies) {
             'Subtotal': 22.5, 'Service Fee': 0.5, 'Points Earned': 0,
             'Payment': { method: 'Visa', last4: '0000', amount: 23 }
         },
-        total_price: 23
-    }, null, { tel: '07700 900123' }, copies)
+        total_price: 23,
+        customer: { tel: '07700 900123' }
+    }, copies)
 }
 
 // Sends the whole receipt as one buffered job. Waiting for the printer after every line took 10-20
 // seconds, and closing the app part way through left half a receipt.
-async function printReceipt(kind, order, address, customer) {
+async function printReceipt(kind, order) {
     const started = Date.now()
     const sendLine = line => line.catch(error => console.log(`Receipt line failed for order ${order.id}`, error))
 
     await SunmiPrinterLibrary.enterPrinterBuffer(true)
     try {
-        if (kind === 'kitchen') sendKitchenCopy(sendLine, order, address)
-        else sendCustomerCopy(sendLine, order, address, customer)
+        if (kind === 'kitchen') sendKitchenCopy(sendLine, order)
+        else sendCustomerCopy(sendLine, order)
     } catch (error) {
         // Nothing has printed yet. Leave without committing; the next receipt clears the buffer.
         SunmiPrinterLibrary.exitPrinterBuffer(false).catch(() => {})
@@ -181,10 +156,7 @@ function inSections(items) {
     return sections
 }
 
-const addressLines = ({ line1, line2, town, postcode }) => [line1, line2, town, postcode].filter(Boolean)
-
-// The last line of both copies, to check what's in the bag against.
-const itemCount = order => `Order Items: ${order.items.reduce((sum, item) => sum + item.quantity, 0)}`
+const whereTo = ({ address }) => address? addressLines(address) : ['No address']
 
 /** The commands a receipt is made of. Text is wrapped here, as the printer breaks it in the middle of words. */
 function writer(send) {
@@ -226,7 +198,7 @@ function writer(send) {
 }
 
 // Only what's needed to cook the order and hand it over, large enough to read from a distance.
-function sendKitchenCopy(send, order, address) {
+function sendKitchenCopy(send, order) {
     const { size, bold, align, gap, text, row, rule } = writer(send)
 
     align('center')
@@ -235,7 +207,7 @@ function sendKitchenCopy(send, order, address) {
     text(`#${order.id}`)
     size(40)
     text(order.is_delivery? 'DELIVERY' : 'COLLECTION')
-    text(`${order.is_asap? 'ASAP - ' : 'Due at: '}${formatTargetTime(order.target_time)}`)
+    text(`${order.is_asap? 'ASAP - ' : 'Due at: '}${dueTime(order)}`)
     rule()
     align('left')
 
@@ -264,22 +236,19 @@ function sendKitchenCopy(send, order, address) {
     size(36)
     text(order.customer_name)
     bold(false)
-    if (order.is_delivery) (address? addressLines(address) : ['Address not loaded']).forEach(text)
+    if (order.is_delivery) whereTo(order).forEach(text)
     rule()
 
+    // Last, to check what's in the bag against.
     align('center')
     bold(true)
-    text(itemCount(order))
+    text(`Order Items: ${itemCount(order)}`)
     gap(4)
 }
 
-// Times come from the database as HH:MM:SS.
-function formatTargetTime(time) {
-    return time?.slice(0, 5) ?? ''
-}
-
-function sendCustomerCopy(send, order, address, customer) {
+function sendCustomerCopy(send, order) {
     const { size, bold, align, gap, text, row, rule } = writer(send)
+    const { address, customer } = order
     const date = new Date(order.created_at)
     const other = order.other ?? {} // missing on the oldest orders
 
@@ -309,14 +278,14 @@ function sendCustomerCopy(send, order, address, customer) {
 
     size(36)
     bold(true)
-    text(`${order.is_asap? 'ASAP - ' : 'Due at: '}${formatTargetTime(order.target_time)}`)
+    text(`${order.is_asap? 'ASAP - ' : 'Due at: '}${dueTime(order)}`)
     gap(1)
 
     text(order.is_delivery? 'DELIVERY' : 'COLLECTION')
     bold(false)
     text(order.customer_name)
-    text(customer === undefined? 'Phone number not loaded' : customer?.tel || 'No phone number')
-    if (order.is_delivery) addressLines(address).forEach(text)
+    text(customer?.tel || 'No phone number')
+    if (order.is_delivery) whereTo(order).forEach(text)
     size(32)
     rule()
 
@@ -389,10 +358,5 @@ function sendCustomerCopy(send, order, address, customer) {
     size(24)
     text('Order online and book tables through')
     text('www.indianvalley.co.uk')
-    rule()
-
-    size(36)
-    bold(true)
-    text(itemCount(order))
     gap(4)
 }

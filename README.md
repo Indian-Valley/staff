@@ -1,50 +1,35 @@
-# Welcome to your Expo app 👋
+# Indian Valley staff app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+The app on the restaurant's till (a Sunmi V2s Plus with a built-in receipt printer). It shows orders
+as they come in, prints them, moves them along, and sends posts to customers.
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-    npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Running it
 
 ```bash
-npm run reset-project
+npm install
+npx expo run:android   # with the till plugged in, or an emulator
+npm test
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+`android/` and `ios/` aren't in Git: Expo makes them from `app.json` and `plugins/`. After changing
+either of those, make them again with `npx expo prebuild --clean`.
 
-## Learn more
+Printing only works on a Sunmi. Everything else works anywhere.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Making a new version
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+1. Raise `version` and `android.versionCode` in `app.json`, then run `npx expo prebuild --clean`.
+2. `cd android && ./gradlew :app:assembleRelease`
+3. Upload `android/app/build/outputs/apk/release/app-release.apk` to Sunmi's app store.
 
-## Join the community
+## Finding your way around
 
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+| | |
+|---|---|
+| `app/` | The pages. `_layout.jsx` puts everything that can cover a page (an opened order, questions, the new order alert) on top of them. |
+| `lib/orders.js` | Today's orders, shared by every page. What staff do shows at once, before the server has answered. |
+| `services/live.js` | Hears about new orders from the server, and checks every minute in case one was missed. |
+| `services/autoPrint.js` | Prints each new order once, even if the app is restarted part way through. |
+| `services/sunmiPrinter.js` | The layout of the kitchen and customer copies. |
+| `services/tearOff.js` | The printer has no cutter, so printing waits for staff to tear off the last receipt. |
+| `theme/` | Colours and type, the same as the customer app's. |

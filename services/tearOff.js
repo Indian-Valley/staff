@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { createStore } from '@/lib/createStore'
 
 // The printer has no cutter and can't sense paper being torn, so receipts printed back to back
 // come out as one strip. Before printing again, staff confirm they have torn off the last receipt.
@@ -8,13 +8,7 @@ import { useSyncExternalStore } from 'react'
 const ASSUME_TORN_AFTER = 60_000
 
 let lastPrintedAt = null
-let waiting = null // { message, resolve } while a receipt is held back
-const listeners = new Set()
-
-function setWaiting(value) {
-    waiting = value
-    listeners.forEach(listener => listener())
-}
+const waiting = createStore(null) // { message, resolve } while a receipt is held back
 
 export function receiptPrinted() {
     lastPrintedAt = Date.now()
@@ -26,22 +20,15 @@ export function receiptPrinted() {
  */
 export function waitForTearOff(message) {
     if (lastPrintedAt === null || Date.now() - lastPrintedAt > ASSUME_TORN_AFTER) return Promise.resolve()
-    return new Promise(resolve => setWaiting({ message, resolve }))
+    return new Promise(resolve => waiting.set({ message, resolve }))
 }
 
 export function confirmTornOff() {
-    const held = waiting
+    const held = waiting.get()
     lastPrintedAt = null
-    setWaiting(null)
+    waiting.set(null)
     held?.resolve()
 }
 
-function subscribe(listener) {
-    listeners.add(listener)
-    return () => listeners.delete(listener)
-}
-
 /** What is waiting to print ({ message }), or null. */
-export function useTearOffPrompt() {
-    return useSyncExternalStore(subscribe, () => waiting)
-}
+export const useTearOffPrompt = waiting.use

@@ -1,7 +1,8 @@
-import AsyncStorage from '@react-native-async-storage/async-storage'
-import ApiManager from '@/apiManager/apiManager'
+import { createStore } from '@/lib/createStore'
+import { getOrders, isUpToDate, refreshOrders } from '@/lib/orders'
 import { getSettings } from '@/lib/settings'
-import { printOrderReceipt } from '@/services/sunmiPrinter'
+import { printOrder } from '@/services/sunmiPrinter'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 
 // IDs of recent orders this device has already dealt with, so that restarting the app or
 // reconnecting never prints an order twice.
@@ -12,53 +13,37 @@ const MAX_REMEMBERED = 500
 // part way through, only the missing copies are printed when it reopens.
 const PROGRESS_KEY = 'autoPrint.progress'
 
-async function loadHandled() {
-    const saved = await AsyncStorage.getItem(STORAGE_KEY)
-    return saved? JSON.parse(saved) : null
-}
+const problem = createStore(null)
 
-function saveHandled(ids) {
-    return AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(ids.slice(-MAX_REMEMBERED)))
-}
+/** Why the last new order didn't print ({ order, message }), or null if it did. */
+export const usePrintProblem = problem.use
 
-async function printOrder(order, copies) {
-    const customerRes = await ApiManager.getOrderCustomerDetails(order.id)
-    if (!customerRes.success) throw new Error(customerRes.error)
+const load = async key => JSON.parse(await AsyncStorage.getItem(key))
+const save = (key, value) => AsyncStorage.setItem(key, JSON.stringify(value))
 
-    let address = null
-    if (order.is_delivery) {
-        const addressRes = await ApiManager.getAddress(order.delivery_address)
-        if (!addressRes.success) throw new Error(addressRes.error)
-        address = addressRes.data
-    }
-
-    const progress = JSON.parse(await AsyncStorage.getItem(PROGRESS_KEY))
+async function printCopies(order, copies) {
+    const progress = await load(PROGRESS_KEY)
     let printed = progress?.id === order.id? progress.copies : 0
 
-    await printOrderReceipt(order, address, customerRes.data, copies, {
+    await printOrder(order, copies, {
         skip: printed,
         onCopyPrinted: () => {
             printed += 1
-            return AsyncStorage.setItem(PROGRESS_KEY, JSON.stringify({ id: order.id, copies: printed }))
+            return save(PROGRESS_KEY, { id: order.id, copies: printed })
         }
     })
 }
 
 async function printNewOrders() {
-    const res = await ApiManager.getTodayOrders()
-    if (!res.success) throw new Error(res.error)
+    if (!isUpToDate()) await refreshOrders()
 
-    // Oldest first, so receipts come out in the order they were placed.
-    const orders = [...res.data].sort((a, b) => a.id - b.id)
-    let handled = await loadHandled()
+    let handled = await load(STORAGE_KEY)
 
     // First run on this device: don't print everything already placed today.
-    if (!handled) {
-        await saveHandled(orders.map(order => order.id))
-        return
-    }
+    if (!handled) return save(STORAGE_KEY, getOrders().map(order => order.id))
 
-    const unhandled = orders.filter(order => !handled.includes(order.id))
+    // Oldest first, so receipts come out in the order they were placed.
+    const unhandled = getOrders().filter(order => !handled.includes(order.id)).reverse()
     let failure = null
 
     for (const order of unhandled) {
@@ -68,20 +53,20 @@ async function printNewOrders() {
         // doesn't print a backlog.
         if (autoPrint && order.status === 'PENDING') {
             try {
-                await printOrder(order, { kitchen: kitchenCopies, customer: customerCopies })
+                await printCopies(order, { kitchen: kitchenCopies, customer: customerCopies })
             } catch (error) {
                 // Left unhandled, so it is retried on the next check.
                 console.log(`Auto print failed for order ${order.id}`, error)
-                failure ??= new Error(`Order #${order.id}: ${error?.message ?? error}`)
+                failure ??= { order, message: error.message }
                 continue
             }
         }
 
         handled = [...handled, order.id]
-        await saveHandled(handled)
+        await save(STORAGE_KEY, handled.slice(-MAX_REMEMBERED))
     }
 
-    if (failure) throw failure
+    problem.set(failure)
 }
 
 // One check at a time: overlapping checks would print the same order twice.
@@ -89,18 +74,18 @@ let queue = Promise.resolve()
 let nextCheck = null // queued but not started
 
 /**
- * Print every order placed today that this device hasn't printed yet. Rejects if any of them
- * couldn't be printed; those are retried the next time this is called.
+ * Prints every order placed today that this device hasn't printed yet. Any that can't be printed
+ * are tried again the next time this is called; usePrintProblem says why.
  */
-export function checkForNewOrders() {
+export function printNewArrivals() {
     // A check can take a while when receipts are waiting to be torn off. One queued check is enough:
-    // it loads the orders when it starts, so it finds everything placed in the meantime.
+    // it looks at the orders when it starts, so it finds everything placed in the meantime.
     if (nextCheck) return nextCheck
 
     nextCheck = queue.then(() => {
         nextCheck = null
         return printNewOrders()
     })
-    queue = nextCheck.catch(() => {})
-    return nextCheck
+    queue = nextCheck.catch(error => console.log('Could not check for orders to print', error))
+    return queue
 }
